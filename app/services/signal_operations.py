@@ -155,12 +155,15 @@ def moving_average(signal: Signal, window_size: int, name: str = "Moving_Average
         )
 
     out_length = signal.sample_count - window_size + 1
-    raw_values = signal.values
-    values = np.empty(out_length, dtype=float)
+    values = []
     for i in range(out_length):
-        values[i] = float(np.mean(raw_values[i : i + window_size]))
+        current_sum = 0
+        for j in range(i, i + window_size):
+            current_sum += signal.values[j]
+        values.append(current_sum / window_size)
 
-    indices = signal.indices[:out_length].copy()
+
+    indices = list(signal.indices[:out_length])
     return Signal(
         name=name,
         indices=indices,
@@ -179,7 +182,10 @@ def first_derivative(signal: Signal, name: str = "First_Derivative") -> Signal:
     if signal.sample_count < 2:
         raise ValueError("First derivative requires at least two samples.")
 
-    values = np.diff(signal.values).astype(float)
+
+    values = []
+    for i in range(signal.sample_count - 1):
+        values.append(signal.values[i + 1] - signal.values[i])
     indices = signal.indices[: signal.sample_count - 1].copy()
 
     return Signal(
@@ -200,8 +206,9 @@ def second_derivative(signal: Signal, name: str = "Second_Derivative") -> Signal
     if signal.sample_count < 3:
         raise ValueError("Second derivative requires at least three samples.")
 
-    raw = signal.values
-    values = (raw[2:] - 2.0 * raw[1:-1] + raw[:-2]).astype(float)
+    values = []
+    for i in range(signal.sample_count - 2):
+        values.append(signal.values[i + 2] + signal.values[i] - 2 * signal.values[i + 1])
     indices = signal.indices[: signal.sample_count - 2].copy()
 
     return Signal(
@@ -222,17 +229,24 @@ def convolve_signals(signal_a: Signal, signal_b: Signal, name: str = "Convolutio
     if signal_a.sample_count == 0 or signal_b.sample_count == 0:
         raise ValueError("Both signals must have at least one sample to convolve.")
 
-    conv_values = np.convolve(signal_a.values, signal_b.values, mode="full").astype(float)
-    start_index = int(signal_a.indices[0] + signal_b.indices[0])
-    end_index = int(signal_a.indices[-1] + signal_b.indices[-1])
-    conv_indices = np.arange(start_index, end_index + 1, dtype=int)
+    len_conv = signal_a.sample_count + signal_b.sample_count - 1
+    values = [0] * len_conv
+    for i in range(signal_a.sample_count):
+        for j in range(signal_b.sample_count):
+            values[i + j] += signal_a.values[i] * signal_b.values[j]
+
+    mn_idx = int(signal_a.indices[0] + signal_b.indices[0])
+    mx_idx = int(signal_a.indices[signal_a.sample_count-1] + signal_b.indices[signal_b.sample_count-1])
+    indices = []
+    for i in range(mn_idx, mx_idx + 1):
+        indices.append(i)
 
     fs = signal_a.sampling_frequency if signal_a.sampling_frequency == signal_b.sampling_frequency else None
 
     return Signal(
         name=name,
-        indices=conv_indices,
-        values=conv_values,
+        indices=indices,
+        values=values,
         sampling_frequency=fs,
         signal_type="processed",
         metadata={
