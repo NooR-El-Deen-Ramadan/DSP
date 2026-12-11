@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Sequence
 
@@ -48,6 +49,29 @@ def multiply_signal(signal: Signal, scalar: float) -> Signal:
     )
 
 
+def _dft(values: Sequence[complex], inverse: bool = False) -> list[complex]:
+    size = len(values)
+    sign = 1 if inverse else -1
+    weights = []
+    for step in range(size):
+        angle = sign * math.tau * step / size
+        weights.append(complex(math.cos(angle), math.sin(angle)))
+
+    if size % 2 == 0:
+        weights[size // 2] = -1
+    if size % 4 == 0:
+        weights[size // 4] = sign * 1j
+        weights[3 * size // 4] = -sign * 1j
+
+    result = []
+    for k in range(size):
+        total = 0j
+        for n, value in enumerate(values):
+            total += value * weights[(k * n) % size]
+        result.append(total / size if inverse else total)
+    return result
+
+
 def fourier_transform(
     signal: Signal,
     sampling_frequency: float | None = None,
@@ -55,25 +79,28 @@ def fourier_transform(
     name: str | None = None,
 ) -> Signal:
     """Apply the DFT or IDFT, retaining complex coefficients for reconstruction."""
-    if signal.sample_count == 0:
+    size = signal.sample_count
+    if size == 0:
         raise ValueError("Empty signal")
 
     if inverse:
         if signal.metadata.get("fourier_transform") != "dft":
             raise ValueError("Select a Fourier spectrum created by the Fourier Transform operation.")
 
-        coefficients = np.asarray(signal.metadata.get("fourier_coefficients"), dtype=complex)
-        original_indices = np.asarray(signal.metadata.get("original_indices"), dtype=int)
-        if (
-            coefficients.shape != (signal.sample_count,)
-            or original_indices.shape != (signal.sample_count,)
-        ):
+        try:
+            coefficients = [complex(value) for value in signal.metadata["fourier_coefficients"]]
+            original_indices = [int(index) for index in signal.metadata["original_indices"]]
+        except (KeyError, TypeError, ValueError) as error:
+            raise ValueError("The Fourier spectrum is incomplete and cannot be reconstructed.") from error
+        if len(coefficients) != size or len(original_indices) != size:
             raise ValueError("The Fourier spectrum is incomplete and cannot be reconstructed.")
+
+        samples = _dft(coefficients, inverse=True)
 
         return Signal(
             name=name or "Reconstructed_Signal",
             indices=original_indices,
-            values=np.fft.ifft(coefficients).real,
+            values=[sample.real for sample in samples],
             sampling_frequency=signal.sampling_frequency,
             signal_type="processed",
             metadata={
@@ -82,31 +109,35 @@ def fourier_transform(
             },
         )
 
-    if sampling_frequency is None or not np.isfinite(sampling_frequency) or sampling_frequency <= 0:
+    if sampling_frequency is None or not math.isfinite(sampling_frequency) or sampling_frequency <= 0:
         raise ValueError("Sampling frequency must be a positive finite number.")
-    if not np.all(np.isfinite(signal.values)):
+    samples = [float(value) for value in signal.values]
+    if not all(math.isfinite(value) for value in samples):
         raise ValueError("Signal samples must be finite to transform.")
 
-    coefficients = np.fft.fft(signal.values)
-    shifted_coefficients = np.fft.fftshift(coefficients)
-    frequencies = np.fft.fftshift(np.fft.fftfreq(signal.sample_count, d=1.0 / sampling_frequency))
-    amplitudes = np.abs(shifted_coefficients)
-    phases = np.angle(shifted_coefficients)
+    coefficients = _dft(samples)
+
+    frequencies, amplitudes, phases = [], [], []
+    for k in range(-(size // 2), (size + 1) // 2):
+        coefficient = coefficients[k % size]
+        frequencies.append(k * (sampling_frequency / size))
+        amplitudes.append(abs(coefficient))
+        phases.append(math.atan2(coefficient.imag, coefficient.real))
 
     return Signal(
         name=name or "Fourier_Spectrum",
-        indices=np.arange(signal.sample_count, dtype=int),
+        indices=list(range(size)),
         values=amplitudes,
         sampling_frequency=float(sampling_frequency),
         signal_type="fourier_spectrum",
         metadata={
             "fourier_transform": "dft",
             "source_signal": signal.name,
-            "frequency_hz": frequencies.tolist(),
-            "amplitudes": amplitudes.tolist(),
-            "phases": phases.tolist(),
+            "frequency_hz": frequencies,
+            "amplitudes": amplitudes,
+            "phases": phases,
             "fourier_coefficients": coefficients,
-            "original_indices": signal.indices.tolist(),
+            "original_indices": [int(index) for index in signal.indices],
         },
     )
 
