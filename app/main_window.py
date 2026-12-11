@@ -29,6 +29,8 @@ from app.dialogs.operation_dialogs import (
     CompareTestDialog,
     ConvolveSignalsDialog,
     DerivativeDialog,
+    FourierSpectrumDialog,
+    FourierTransformDialog,
     MovingAverageDialog,
     MultiplyDialog,
     QuantizeDialog,
@@ -44,6 +46,7 @@ from app.services.signal_operations import (
     add_signals,
     convolve_signals,
     first_derivative,
+    fourier_transform,
     fold_signal,
     moving_average,
     multiply_signal,
@@ -110,6 +113,8 @@ class MainWindow(QMainWindow):
         self.first_derivative_action = QAction("First Derivative (Sharpening)", self)
         self.second_derivative_action = QAction("Second Derivative (Sharpening)", self)
         self.convolve_action = QAction("Convolve Two Signals", self)
+        self.fourier_action = QAction("Fourier Transform (DFT)", self)
+        self.idft_action = QAction("Inverse Fourier Transform (IDFT)", self)
         self.verify_test_action = QAction("Verify Signal with Test Case...", self)
 
         op_menu.addAction(self.add_action)
@@ -124,6 +129,8 @@ class MainWindow(QMainWindow):
         op_menu.addAction(self.first_derivative_action)
         op_menu.addAction(self.second_derivative_action)
         op_menu.addAction(self.convolve_action)
+        op_menu.addAction(self.fourier_action)
+        op_menu.addAction(self.idft_action)
         op_menu.addSeparator()
         op_menu.addAction(self.verify_test_action)
 
@@ -181,6 +188,8 @@ class MainWindow(QMainWindow):
         toolbar.addAction(self.first_derivative_action)
         toolbar.addAction(self.second_derivative_action)
         toolbar.addAction(self.convolve_action)
+        toolbar.addAction(self.fourier_action)
+        toolbar.addAction(self.idft_action)
         toolbar.addAction(self.verify_test_action)
         toolbar.addSeparator()
         toolbar.addAction(self.clear_plot_action)
@@ -297,6 +306,8 @@ class MainWindow(QMainWindow):
         self.first_derivative_action.triggered.connect(self.first_derivative_selected_signal)
         self.second_derivative_action.triggered.connect(self.second_derivative_selected_signal)
         self.convolve_action.triggered.connect(self.convolve_selected_signals)
+        self.fourier_action.triggered.connect(self.fourier_transform_selected_signal)
+        self.idft_action.triggered.connect(self.idft_selected_signal)
         self.verify_test_action.triggered.connect(self.verify_selected_signal_with_test)
         self.about_action.triggered.connect(self.show_about)
         self.instructions_action.triggered.connect(self.show_instructions)
@@ -648,6 +659,40 @@ class MainWindow(QMainWindow):
             self.update_plot()
         except ValueError as exc:
             QMessageBox.warning(self, "Convolution Error", str(exc))
+
+    def fourier_transform_selected_signal(self) -> None:
+        if not self.signals:
+            QMessageBox.warning(self, "Fourier Transform", "No signals available.")
+            return
+        dialog = FourierTransformDialog(self.signals, self)
+        if dialog.exec() == 0:
+            return
+        signal = next((item for item in self.signals if item.name == dialog.signal_combo.currentText()), None)
+        if signal is None:
+            return
+        try:
+            spectrum = fourier_transform(
+                signal,
+                sampling_frequency=dialog.sampling_frequency_input.value(),
+                name=dialog.name_input.text() or "Fourier_Spectrum",
+            )
+            self._safe_add_signal(spectrum)
+            self.update_plot()
+            FourierSpectrumDialog(spectrum, self).exec()
+        except ValueError as exc:
+            QMessageBox.warning(self, "Fourier Transform Error", str(exc))
+
+    def idft_selected_signal(self) -> None:
+        signal = self.signal_list.selected_signal()
+        if signal is None:
+            QMessageBox.warning(self, "Inverse Fourier Transform", "Select a Fourier spectrum to reconstruct.")
+            return
+        try:
+            reconstructed = fourier_transform(signal, inverse=True)
+            self._safe_add_signal(reconstructed)
+            self.update_plot()
+        except ValueError as exc:
+            QMessageBox.warning(self, "Inverse Fourier Transform Error", str(exc))
 
     def verify_selected_signal_with_test(self) -> None:
         if not self.signals:

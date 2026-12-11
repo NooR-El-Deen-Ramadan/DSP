@@ -19,6 +19,8 @@ from PySide6.QtWidgets import (
     QTextEdit,
     QVBoxLayout,
 )
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
+from matplotlib.figure import Figure
 
 from app.models.signal_model import Signal
 
@@ -108,6 +110,80 @@ class OperationDialog(QDialog):
         layout.addRow(label, widget)
         self.layout_widget.addLayout(layout)
         return widget
+
+
+class FourierTransformDialog(OperationDialog):
+    def __init__(self, signals: list[Signal], parent=None) -> None:
+        super().__init__("Fourier Transform", parent)
+        self.signal_combo = QComboBox()
+        self.signal_combo.addItems([signal.name for signal in signals])
+        self.sampling_frequency_input = QDoubleSpinBox()
+        self.sampling_frequency_input.setRange(0.000001, 1_000_000_000)
+        self.sampling_frequency_input.setDecimals(6)
+        self.sampling_frequency_input.setSuffix(" Hz")
+        initial_frequency = next(
+            (signal.sampling_frequency for signal in signals if signal.sampling_frequency is not None),
+            100.0,
+        )
+        self.sampling_frequency_input.setValue(initial_frequency)
+        self.name_input = QLineEdit("Fourier_Spectrum")
+        self.add_field("Signal:", self.signal_combo)
+        self.add_field("Sampling frequency:", self.sampling_frequency_input)
+        self.add_field("Result name:", self.name_input)
+
+        buttons = QHBoxLayout()
+        self.ok = QPushButton("Apply")
+        self.cancel = QPushButton("Cancel")
+        buttons.addStretch()
+        buttons.addWidget(self.ok)
+        buttons.addWidget(self.cancel)
+        self.layout_widget.addLayout(buttons)
+        self.ok.clicked.connect(self.accept)
+        self.cancel.clicked.connect(self.reject)
+
+
+class FourierSpectrumDialog(QDialog):
+    def __init__(self, spectrum: Signal, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"Fourier Spectrum - {spectrum.name}")
+        self.resize(900, 680)
+        layout = QVBoxLayout(self)
+        figure = Figure(figsize=(9, 6), dpi=100)
+        figure.set_facecolor("#0c141d")
+        canvas = FigureCanvasQTAgg(figure)
+        layout.addWidget(canvas)
+
+        frequencies = spectrum.metadata["frequency_hz"]
+        amplitudes = spectrum.metadata["amplitudes"]
+        phases = spectrum.metadata["phases"]
+        amplitude_axes, phase_axes = figure.subplots(2, 1)
+        for axes in (amplitude_axes, phase_axes):
+            axes.set_facecolor("#0c141d")
+            axes.grid(True, color="#34485d", alpha=0.45, linewidth=0.7)
+            axes.tick_params(colors="#a9bfd2", labelsize=9)
+            axes.xaxis.label.set_color("#c6d6e5")
+            axes.yaxis.label.set_color("#c6d6e5")
+            axes.title.set_color("#f2f7fc")
+            for spine in axes.spines.values():
+                spine.set_color("#34485d")
+
+        amplitude_axes.plot(frequencies, amplitudes, color="#4ea1d3", marker="o", markersize=3)
+        amplitude_axes.set_title("Frequency vs Amplitude")
+        amplitude_axes.set_xlabel("Frequency (Hz)")
+        amplitude_axes.set_ylabel("Amplitude")
+        phase_axes.plot(frequencies, phases, color="#f39c12", marker="o", markersize=3)
+        phase_axes.set_title("Frequency vs Phase")
+        phase_axes.set_xlabel("Frequency (Hz)")
+        phase_axes.set_ylabel("Phase (radians)")
+        figure.tight_layout()
+        canvas.draw()
+
+        close_button = QPushButton("Close")
+        close_button.clicked.connect(self.accept)
+        button_layout = QHBoxLayout()
+        button_layout.addStretch()
+        button_layout.addWidget(close_button)
+        layout.addLayout(button_layout)
 
 
 class AddSignalsDialog(OperationDialog):

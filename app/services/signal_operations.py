@@ -48,6 +48,69 @@ def multiply_signal(signal: Signal, scalar: float) -> Signal:
     )
 
 
+def fourier_transform(
+    signal: Signal,
+    sampling_frequency: float | None = None,
+    inverse: bool = False,
+    name: str | None = None,
+) -> Signal:
+    """Apply the DFT or IDFT, retaining complex coefficients for reconstruction."""
+    if signal.sample_count == 0:
+        raise ValueError("Empty signal")
+
+    if inverse:
+        if signal.metadata.get("fourier_transform") != "dft":
+            raise ValueError("Select a Fourier spectrum created by the Fourier Transform operation.")
+
+        coefficients = np.asarray(signal.metadata.get("fourier_coefficients"), dtype=complex)
+        original_indices = np.asarray(signal.metadata.get("original_indices"), dtype=int)
+        if (
+            coefficients.shape != (signal.sample_count,)
+            or original_indices.shape != (signal.sample_count,)
+        ):
+            raise ValueError("The Fourier spectrum is incomplete and cannot be reconstructed.")
+
+        return Signal(
+            name=name or "Reconstructed_Signal",
+            indices=original_indices,
+            values=np.fft.ifft(coefficients).real,
+            sampling_frequency=signal.sampling_frequency,
+            signal_type="processed",
+            metadata={
+                "operation": "idft",
+                "source_signal": signal.name,
+            },
+        )
+
+    if sampling_frequency is None or not np.isfinite(sampling_frequency) or sampling_frequency <= 0:
+        raise ValueError("Sampling frequency must be a positive finite number.")
+    if not np.all(np.isfinite(signal.values)):
+        raise ValueError("Signal samples must be finite to transform.")
+
+    coefficients = np.fft.fft(signal.values)
+    shifted_coefficients = np.fft.fftshift(coefficients)
+    frequencies = np.fft.fftshift(np.fft.fftfreq(signal.sample_count, d=1.0 / sampling_frequency))
+    amplitudes = np.abs(shifted_coefficients)
+    phases = np.angle(shifted_coefficients)
+
+    return Signal(
+        name=name or "Fourier_Spectrum",
+        indices=np.arange(signal.sample_count, dtype=int),
+        values=amplitudes,
+        sampling_frequency=float(sampling_frequency),
+        signal_type="fourier_spectrum",
+        metadata={
+            "fourier_transform": "dft",
+            "source_signal": signal.name,
+            "frequency_hz": frequencies.tolist(),
+            "amplitudes": amplitudes.tolist(),
+            "phases": phases.tolist(),
+            "fourier_coefficients": coefficients,
+            "original_indices": signal.indices.tolist(),
+        },
+    )
+
+
 def subtract_signals(signal_a: Signal, signal_b: Signal) -> Signal:
     """Subtract signal_b from signal_a using aligned sample indices."""
     indices, values = _combine_signal_maps([signal_a, signal_b])

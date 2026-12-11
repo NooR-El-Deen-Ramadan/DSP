@@ -11,6 +11,7 @@ A desktop signal-processing application built with Python 3.11+, PySide6, NumPy,
 - Switch between discrete and continuous-style visualization
 - Perform signal operations including addition, subtraction, scalar multiplication, shifting, and folding
 - Uniformly quantize samples by specifying either the number of bits or quantization levels
+- Apply the DFT to a signal using a user-entered sampling frequency, view its frequency-amplitude and frequency-phase plots, and reconstruct it with the IDFT
 - Keep original signals unchanged while producing new processed results
 - Use a dark-themed professional desktop interface
 
@@ -96,6 +97,7 @@ The application currently supports:
 - First Derivative / Sharpening (Task 5): $Y(n) = x(n) - x(n-1)$
 - Second Derivative / Sharpening (Task 5): $Y(n) = x(n+1) - 2x(n) + x(n-1)$
 - Convolution (Task 5): $y[n] = (x_1 * x_2)[n] = \sum_k x_1[k] \cdot x_2[n-k]$
+- Fourier Transform: view the DFT magnitude and phase against frequency (Hz); select the generated spectrum and use IDFT to reconstruct the time-domain signal
 - Test Case Verification: In-app and script-level `Compare_Signals` / `compare_signals` to validate outputs against expected benchmark test files.
 
 The implementation uses aligned sample indices and treats missing index values as zero when combining signals.

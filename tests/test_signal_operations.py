@@ -6,6 +6,7 @@ from app.services.signal_operations import (
     add_signals,
     convolve_signals,
     first_derivative,
+    fourier_transform,
     fold_signal,
     moving_average,
     multiply_signal,
@@ -185,4 +186,30 @@ def test_convolve_signals_basic():
     # y[2] = 1*4 + 2*3 = 10
     # y[3] = 2*4 = 8
     np.testing.assert_allclose(res.values, [3.0, 10.0, 8.0])
+
+
+def test_fourier_transform_provides_frequency_amplitude_phase_and_reconstructs_signal():
+    signal = Signal(name="input", indices=[-2, -1, 0, 1], values=[1.0, 2.0, -1.0, 0.5])
+
+    spectrum = fourier_transform(signal, sampling_frequency=8.0)
+
+    assert spectrum.signal_type == "fourier_spectrum"
+    np.testing.assert_allclose(spectrum.metadata["frequency_hz"], [-4.0, -2.0, 0.0, 2.0])
+    np.testing.assert_allclose(spectrum.metadata["amplitudes"], np.abs(np.fft.fftshift(np.fft.fft(signal.values))))
+    np.testing.assert_allclose(spectrum.metadata["phases"], np.angle(np.fft.fftshift(np.fft.fft(signal.values))))
+
+    reconstructed = fourier_transform(spectrum, inverse=True)
+
+    assert reconstructed.indices.tolist() == signal.indices.tolist()
+    np.testing.assert_allclose(reconstructed.values, signal.values, atol=1e-12)
+
+
+def test_fourier_transform_requires_valid_sampling_frequency_and_spectrum_for_inverse():
+    signal = Signal(name="input", indices=[0, 1], values=[1.0, 2.0])
+    for sampling_frequency in (None, 0, -1, float("inf")):
+        with pytest.raises(ValueError, match="Sampling frequency"):
+            fourier_transform(signal, sampling_frequency=sampling_frequency)
+
+    with pytest.raises(ValueError, match="Fourier spectrum"):
+        fourier_transform(signal, inverse=True)
 
