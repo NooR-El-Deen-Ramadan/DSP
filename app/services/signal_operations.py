@@ -324,10 +324,12 @@ def convolve_signals(signal_a: Signal, signal_b: Signal, name: str = "Convolutio
         raise ValueError("Both signals must have at least one sample to convolve.")
 
     len_conv = signal_a.sample_count + signal_b.sample_count - 1
+    x = signal_a.values.tolist()
+    h = signal_b.values.tolist()
     values = [0] * len_conv
     for i in range(signal_a.sample_count):
         for j in range(signal_b.sample_count):
-            values[i + j] += signal_a.values[i] * signal_b.values[j]
+            values[i + j] += x[i] * h[j]
 
     mn_idx = int(signal_a.indices[0] + signal_b.indices[0])
     mx_idx = int(signal_a.indices[signal_a.sample_count-1] + signal_b.indices[signal_b.sample_count-1])

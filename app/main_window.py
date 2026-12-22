@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QActionGroup
 from PySide6.QtWidgets import (
@@ -24,6 +26,9 @@ from PySide6.QtWidgets import (
 from PySide6.QtGui import QAction
 
 from app.dialogs.about_dialog import AboutDialog
+from app.dialogs.dsp_dialogs import CorrelationDialog, FIRDialog
+from app.services.correlation import classify, correlation, read_eog, time_delay
+from app.services.fir import apply_fir, design_fir
 from app.dialogs.operation_dialogs import (
     AddSignalsDialog,
     CompareTestDialog,
@@ -131,6 +136,10 @@ class MainWindow(QMainWindow):
         op_menu.addAction(self.convolve_action)
         op_menu.addAction(self.fourier_action)
         op_menu.addAction(self.idft_action)
+        op_menu.addSeparator()
+        op_menu.addAction("Correlation and Time Delay...", self.run_correlation)
+        op_menu.addAction("Classify EOG...", self.run_classification)
+        op_menu.addAction("Design and Apply FIR Filter...", self.run_fir)
         op_menu.addSeparator()
         op_menu.addAction(self.verify_test_action)
 
@@ -659,6 +668,82 @@ class MainWindow(QMainWindow):
             self.update_plot()
         except ValueError as exc:
             QMessageBox.warning(self, "Convolution Error", str(exc))
+
+    def show_dsp_results(self, first, second=None):
+        for result in (first, second):
+            if result is not None:
+                result.name = f"{result.name} [{len(self.signals) + 1}]"
+                self._safe_add_signal(result)
+        self.signal_1_combo.setCurrentText(first.name)
+        self.signal_2_combo.setCurrentText(second.name if second else "None")
+        self.plot_widget.plot_signals(first, second, continuous=self.display_mode == "continuous")
+
+    def run_correlation(self):
+        if not self.signals:
+            QMessageBox.warning(self, "Correlation", "Load a signal first.")
+            return
+        dialog = CorrelationDialog(self.signals, self)
+        if not dialog.exec():
+            return
+        x = self.signals[dialog.first.currentIndex()]
+        y = self.signals[dialog.second.currentIndex()]
+        try:
+            values = correlation(x.values.tolist(), y.values.tolist(),
+                                 dialog.shift.currentIndex() == 0, dialog.mode.currentIndex() == 0)
+            self.show_dsp_results(Signal("Correlation", list(range(len(values))), values))
+            if dialog.fs.value() > 0:
+                lag, seconds = time_delay(values, dialog.fs.value())
+                QMessageBox.information(self, "Time delay", f"Lag = {lag} samples\nDelay = {seconds:g} s")
+        except ValueError as exc:
+            QMessageBox.warning(self, "Correlation", str(exc))
+
+    def run_classification(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Select EOG test signal", "", "Text (*.txt)")
+        if not path:
+            return
+        root = Path(path).parent.parent
+        folders = []
+        for name in ("Class 1", "Class 2"):
+            folder = root / name
+            if not folder.is_dir():
+                selected = QFileDialog.getExistingDirectory(self, f"Choose {name} training folder")
+                if not selected:
+                    return
+                folder = Path(selected)
+            folders.append(folder)
+        try:
+            test = read_eog(path)
+            label, down, up = classify(test, folders[0], folders[1])
+            self.show_dsp_results(Signal(f"{Path(path).stem} - {label}", list(range(len(test))), test))
+            QMessageBox.information(self, "EOG classification",
+                                    f"{label}\nClass 1 (Down) = {down:.8f}\nClass 2 (Up) = {up:.8f}")
+        except (ValueError, OSError) as exc:
+            QMessageBox.warning(self, "EOG classification", str(exc))
+
+    def run_fir(self):
+        dialog = FIRDialog(self.signals, self)
+        if not dialog.exec():
+            return
+        try:
+            taps = design_fir(dialog.kind.currentText().lower(), dialog.fs.value(),
+                              dialog.attenuation.value(), dialog.transition.value(),
+                              dialog.f1.value(), dialog.f2.value())
+            index = dialog.source.currentIndex()
+            if index == 0:
+                self.show_dsp_results(taps)
+            else:
+                signal = self.signals[index - 1]
+                taps.name += f" [{len(self.signals) + 1}]"
+                method = dialog.method.currentIndex()
+                first = apply_fir(signal, taps, frequency_domain=method == 2)
+                second = apply_fir(signal, taps, frequency_domain=True) if method == 0 else None
+                self._safe_add_signal(taps)
+                self.show_dsp_results(first, second)
+            path, _ = QFileDialog.getSaveFileName(self, "Save FIR coefficients", "coefficients.txt", "Text (*.txt)")
+            if path:
+                export_signal_to_txt(taps, path, format_3_line=True)
+        except (ValueError, OSError) as exc:
+            QMessageBox.warning(self, "FIR filter", str(exc))
 
     def fourier_transform_selected_signal(self) -> None:
         if not self.signals:
